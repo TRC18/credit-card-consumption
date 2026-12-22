@@ -1,6 +1,7 @@
 """Train and score credit consumption models using fitted preprocessing."""
 import numpy as np
 import pandas as pd
+from sklearn.base import clone
 from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.ensemble import AdaBoostRegressor, RandomForestRegressor, VotingRegressor
 from sklearn.impute import SimpleImputer
@@ -61,11 +62,13 @@ def train_model(customers: pd.DataFrame, model: str = "forest"):
         features, target, test_size=0.3, random_state=42)
     pipeline = make_pipeline(x_train, model)
     pipeline.fit(x_train, y_train)
-    predictions = pipeline.predict(x_test)
+    predictions = np.maximum(0, pipeline.predict(x_test))
     metrics = {"mae": float(mean_absolute_error(y_test, predictions)),
                "rmse": float(np.sqrt(mean_squared_error(y_test, predictions))),
                "r2": float(r2_score(y_test, predictions)),
                "train_rows": len(x_train), "test_rows": len(x_test)}
+    # Refit on all labeled rows after recording the holdout metrics.
+    pipeline = clone(pipeline).fit(features, target)
     return pipeline, metrics
 
 
@@ -73,5 +76,5 @@ def score_customers(pipeline, customers: pd.DataFrame) -> pd.DataFrame:
     new = customers.loc[customers["cc_cons"].isna()].copy()
     if new.empty:
         return pd.DataFrame(columns=["ID", "cc_cons"])
-    predictions = pipeline.predict(new.drop(columns=["ID", "cc_cons"]))
+    predictions = np.maximum(0, pipeline.predict(new.drop(columns=["ID", "cc_cons"])))
     return pd.DataFrame({"ID": new["ID"].to_numpy(), "cc_cons": predictions})
